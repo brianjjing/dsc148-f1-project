@@ -1,10 +1,7 @@
 pandas
-jupyter
-matplotlib
+numpy
 streamlit
 scikit-learn
 lightgbm
-xgboost
-optuna
 joblib
 gdown

@@ -1,0 +1,13 @@
+.git
+.gitignore
+.gitattributes
+.venv
+venv
+env
+__pycache__
+*.pyc
+.ipynb_checkpoints
+*.ipynb
+dsc148_v2.pdf
+README.md
+frontend/README.md

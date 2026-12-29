@@ -91,9 +91,20 @@ CATEGORICAL_COLS = ["circuitId", "constructorId", "driverId"]
 def load_predictor():
     project_root = Path(__file__).resolve().parent.parent
     model_path = project_root / "model" / "best_model.joblib"
-    if model_path.exists():
-        return joblib.load(model_path)
-    return None
+    if not model_path.exists():
+        return None, f"Model file not found at `{model_path}`."
+    try:
+        # Guard against unpulled Git LFS pointer files
+        with open(model_path, "rb") as f:
+            header = f.read(64)
+        if header.startswith(b"version https://git-lfs.github.com/spec/v1"):
+            return None, (
+                "model/best_model.joblib is a Git LFS pointer instead of the trained model binary. "
+                "Run `git lfs pull` (or upload the actual LFS object to the Space) and restart."
+            )
+        return joblib.load(model_path), None
+    except Exception as exc:
+        return None, f"Failed to load `model/best_model.joblib`: {exc}"
 
 @st.cache_data
 def load_f1_data():
@@ -110,11 +121,16 @@ def load_f1_data():
         data_dir.mkdir(parents=True, exist_ok=True)
         zip_path = data_dir / "archive.zip"
         # Download the dataset zip from Google Drive
-        gdown.download(
+        downloaded = gdown.download(
             "https://drive.google.com/uc?id=1-tr5mnzHvhITodbDKmefVOz926ZU5zOO",
             str(zip_path),
-            quiet=False
+            quiet=False,
         )
+        if not downloaded or not zip_path.exists():
+            raise RuntimeError(
+                "Could not download the F1 dataset from Google Drive (possible rate limit or network issue). "
+                "Please place the required CSV files in the `data/` directory."
+            )
         # Extract
         with zipfile.ZipFile(zip_path, "r") as z:
             z.extractall(data_dir)
@@ -178,7 +194,7 @@ def load_f1_data():
     }
 
 # Load model & datasets
-model = load_predictor()
+model, model_error = load_predictor()
 try:
     f1_data = load_f1_data()
     data_loaded = True
@@ -186,18 +202,14 @@ except Exception as e:
     data_loaded = False
     st.error(f"Failed to load dataset: {e}")
 
-# ---------- Model Check & Fallback Training UI ----------
+# ---------- Model Check ----------
 if model is None:
-    st.warning("⚠️ Pre-trained model (model/best_model.joblib) not found. You must train it before making predictions.")
-    if st.button("🚀 Train Model Now"):
-        with st.spinner("Training model and running Optuna tuning (approx. 45s)..."):
-            try:
-                from model.train_models import main as train_main
-                train_main()
-                st.success("Model trained and saved successfully! Reloading page...")
-                st.rerun()
-            except Exception as ex:
-                st.error(f"Error during training: {ex}")
+    st.error(f"⚠️ Pre-trained model unavailable: {model_error}")
+    st.info(
+        "To resolve this, make sure Git LFS objects are pulled (`git lfs pull`) so "
+        "`model/best_model.joblib` contains the binary model file, or retrain the model "
+        "using `model/all_models.ipynb`."
+    )
     st.stop()
 
 # ---------- Risk rating helper ----------
